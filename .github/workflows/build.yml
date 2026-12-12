@@ -31,12 +31,31 @@ jobs:
           mkdir -p ~/.android build
           keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore ~/.android/debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999
           godot --headless --import --quit || true
-          SETTINGS_FILE=$(find ~/.config/godot -name "editor_settings-*.tres" | head -n 1)
-          if [ -z "$SETTINGS_FILE" ]; then
-            mkdir -p ~/.config/godot
-            SETTINGS_FILE=~/.config/godot/editor_settings-4.3.tres
-            printf '[gd_resource type="Resource" script_class="EditorSettings" format=3]\n\n[resource]\n' > "$SETTINGS_FILE"
-          fi
-          printf '\nexport/android/android_sdk_path = "/usr/local/lib/android/sdk"\nexport/android/debug_keystore = "/home/runner/.android/debug.keystore"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' >> "$SETTINGS_FILE"
-          sed -i 's|keystore/debug=""|keystore/debug="/home/runner/.android/debug.keystore"|g' export_presets.cfg
-          sed -i 's|keystore/debug_user=""|keystore/debug_user="android
+          python3 -c '
+          import os, glob
+          home = os.path.expanduser("~")
+          cfg_dir = os.path.join(home, ".config", "godot")
+          os.makedirs(cfg_dir, exist_ok=True)
+          files = glob.glob(os.path.join(cfg_dir, "editor_settings-*.tres"))
+          target = files[0] if files else os.path.join(cfg_dir, "editor_settings-4.3.tres")
+          if not files:
+              with open(target, "w") as f:
+                  f.write("[gd_resource type=\"Resource\" script_class=\"EditorSettings\" format=3]\n\n[resource]\n")
+          with open(target, "a") as f:
+              f.write("\nexport/android/android_sdk_path = \"/usr/local/lib/android/sdk\"\n")
+              f.write(f"export/android/debug_keystore = \"{home}/.android/debug.keystore\"\n")
+              f.write("export/android/debug_keystore_user = \"androiddebugkey\"\n")
+              f.write("export/android/debug_keystore_pass = \"android\"\n")
+          with open("export_presets.cfg", "r") as f:
+              txt = f.read()
+          txt = txt.replace("keystore/debug=\"\"", f"keystore/debug=\"{home}/.android/debug.keystore\"")
+          txt = txt.replace("keystore/debug_user=\"\"", "keystore/debug_user=\"androiddebugkey\"")
+          txt = txt.replace("keystore/debug_password=\"\"", "keystore/debug_password=\"android\"")
+          with open("export_presets.cfg", "w") as f:
+              f.write(txt)
+          '
+          godot --headless --verbose --export-debug "Android" build/futebol3d.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: futebol3d-apk
+          path: build/futebol3d.apk
